@@ -1,0 +1,1210 @@
+const {
+  Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
+  HeadingLevel, AlignmentType, BorderStyle, WidthType, ShadingType,
+  LevelFormat, PageNumber, PageBreak, Header, Footer, TabStopType,
+  TabStopPosition, ExternalHyperlink
+} = require('docx');
+const fs = require('fs');
+
+const DARK_GREEN = "2D5016";
+const MID_GREEN = "4A7C2F";
+const LIGHT_GREEN = "E8F5E0";
+const MUTED_GREEN = "6B8F4A";
+const RED = "FF5963";
+const ORANGE = "F9A825";
+const GRAY = "666666";
+const LIGHT_GRAY = "F5F5F5";
+const WHITE = "FFFFFF";
+
+const border = { style: BorderStyle.SINGLE, size: 1, color: "C5D9B0" };
+const borders = { top: border, bottom: border, left: border, right: border };
+const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+const noBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder };
+
+function h1(text) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_1,
+    spacing: { before: 400, after: 200 },
+    children: [new TextRun({ text, bold: true, size: 36, color: DARK_GREEN, font: "Arial" })]
+  });
+}
+
+function h2(text) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_2,
+    spacing: { before: 300, after: 160 },
+    children: [new TextRun({ text, bold: true, size: 28, color: MID_GREEN, font: "Arial" })]
+  });
+}
+
+function h3(text) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_3,
+    spacing: { before: 240, after: 120 },
+    children: [new TextRun({ text, bold: true, size: 24, color: DARK_GREEN, font: "Arial" })]
+  });
+}
+
+function body(text, options = {}) {
+  return new Paragraph({
+    spacing: { before: 80, after: 80 },
+    children: [new TextRun({ text, size: 22, font: "Arial", color: options.color || "333333", bold: options.bold || false, italics: options.italic || false })]
+  });
+}
+
+function bullet(text, level = 0) {
+  return new Paragraph({
+    numbering: { reference: "bullets", level },
+    spacing: { before: 60, after: 60 },
+    children: [new TextRun({ text, size: 22, font: "Arial", color: "333333" })]
+  });
+}
+
+function numbered(text, level = 0) {
+  return new Paragraph({
+    numbering: { reference: "numbers", level },
+    spacing: { before: 60, after: 60 },
+    children: [new TextRun({ text, size: 22, font: "Arial", color: "333333" })]
+  });
+}
+
+function divider() {
+  return new Paragraph({
+    spacing: { before: 200, after: 200 },
+    border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "C5D9B0", space: 1 } },
+    children: []
+  });
+}
+
+function empty(space = 100) {
+  return new Paragraph({ spacing: { before: space, after: space }, children: [] });
+}
+
+function badge(text, color) {
+  return new Paragraph({
+    spacing: { before: 60, after: 60 },
+    shading: { fill: color, type: ShadingType.CLEAR },
+    children: [new TextRun({ text: `  ${text}  `, size: 18, font: "Arial", color: WHITE, bold: true })]
+  });
+}
+
+function makeTable(headers, rows, colWidths) {
+  const totalWidth = colWidths.reduce((a, b) => a + b, 0);
+  const headerRow = new TableRow({
+    children: headers.map((h, i) => new TableCell({
+      borders,
+      width: { size: colWidths[i], type: WidthType.DXA },
+      shading: { fill: MID_GREEN, type: ShadingType.CLEAR },
+      margins: { top: 80, bottom: 80, left: 120, right: 120 },
+      children: [new Paragraph({ children: [new TextRun({ text: h, bold: true, size: 20, font: "Arial", color: WHITE })] })]
+    }))
+  });
+
+  const dataRows = rows.map((row, ri) => new TableRow({
+    children: row.map((cell, i) => new TableCell({
+      borders,
+      width: { size: colWidths[i], type: WidthType.DXA },
+      shading: { fill: ri % 2 === 0 ? WHITE : "F0F7EB", type: ShadingType.CLEAR },
+      margins: { top: 80, bottom: 80, left: 120, right: 120 },
+      children: [new Paragraph({ children: [new TextRun({ text: String(cell), size: 20, font: "Arial", color: "333333" })] })]
+    }))
+  }));
+
+  return new Table({
+    width: { size: totalWidth, type: WidthType.DXA },
+    columnWidths: colWidths,
+    rows: [headerRow, ...dataRows]
+  });
+}
+
+function statusBox(status, text) {
+  const colors = { "DONE": "4A7C2F", "PENDING": "F9A825", "CRITICAL": "FF5963", "NEW": "1565C0" };
+  const color = colors[status] || GRAY;
+  return new Paragraph({
+    spacing: { before: 80, after: 80 },
+    children: [
+      new TextRun({ text: `[${status}] `, bold: true, size: 20, font: "Arial", color }),
+      new TextRun({ text, size: 20, font: "Arial", color: "333333" })
+    ]
+  });
+}
+
+const doc = new Document({
+  numbering: {
+    config: [
+      {
+        reference: "bullets",
+        levels: [{
+          level: 0, format: LevelFormat.BULLET, text: "\u2022", alignment: AlignmentType.LEFT,
+          style: { paragraph: { indent: { left: 720, hanging: 360 } } }
+        }, {
+          level: 1, format: LevelFormat.BULLET, text: "\u25E6", alignment: AlignmentType.LEFT,
+          style: { paragraph: { indent: { left: 1080, hanging: 360 } } }
+        }]
+      },
+      {
+        reference: "numbers",
+        levels: [{
+          level: 0, format: LevelFormat.DECIMAL, text: "%1.", alignment: AlignmentType.LEFT,
+          style: { paragraph: { indent: { left: 720, hanging: 360 } } }
+        }]
+      }
+    ]
+  },
+  styles: {
+    default: { document: { run: { font: "Arial", size: 22 } } },
+    paragraphStyles: [
+      {
+        id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true,
+        run: { size: 36, bold: true, font: "Arial", color: DARK_GREEN },
+        paragraph: { spacing: { before: 400, after: 200 }, outlineLevel: 0 }
+      },
+      {
+        id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true,
+        run: { size: 28, bold: true, font: "Arial", color: MID_GREEN },
+        paragraph: { spacing: { before: 300, after: 160 }, outlineLevel: 1 }
+      },
+      {
+        id: "Heading3", name: "Heading 3", basedOn: "Normal", next: "Normal", quickFormat: true,
+        run: { size: 24, bold: true, font: "Arial", color: DARK_GREEN },
+        paragraph: { spacing: { before: 240, after: 120 }, outlineLevel: 2 }
+      }
+    ]
+  },
+  sections: [{
+    properties: {
+      page: {
+        size: { width: 12240, height: 15840 },
+        margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 }
+      }
+    },
+    headers: {
+      default: new Header({
+        children: [
+          new Paragraph({
+            border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "C5D9B0", space: 1 } },
+            children: [
+              new TextRun({ text: "V-SPED PROJECT HANDOVER DOCUMENT", bold: true, size: 20, font: "Arial", color: MID_GREEN }),
+              new TextRun({ text: "\t\tCONFIDENTIAL — FOR DEVELOPMENT TEAM ONLY", size: 18, font: "Arial", color: GRAY })
+            ],
+            tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }]
+          })
+        ]
+      })
+    },
+    footers: {
+      default: new Footer({
+        children: [
+          new Paragraph({
+            border: { top: { style: BorderStyle.SINGLE, size: 4, color: "C5D9B0", space: 1 } },
+            children: [
+              new TextRun({ text: "Vathsalya Child Neuro Nurture Centre — V-SPED Platform", size: 18, font: "Arial", color: GRAY }),
+              new TextRun({ text: "\tPage ", size: 18, font: "Arial", color: GRAY }),
+              new TextRun({ children: [PageNumber.CURRENT], size: 18, font: "Arial", color: GRAY }),
+              new TextRun({ text: " of ", size: 18, font: "Arial", color: GRAY }),
+              new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 18, font: "Arial", color: GRAY })
+            ],
+            tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }]
+          })
+        ]
+      })
+    },
+    children: [
+
+      // ============================================================
+      // COVER PAGE
+      // ============================================================
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 800, after: 200 },
+        children: [new TextRun({ text: "V-SPED", bold: true, size: 72, font: "Arial", color: DARK_GREEN })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 100, after: 100 },
+        children: [new TextRun({ text: "Special Education Remote Platform", size: 32, font: "Arial", color: MID_GREEN })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 100, after: 100 },
+        children: [new TextRun({ text: "by Vathsalya Child Neuro Nurture Centre", size: 24, font: "Arial", color: MUTED_GREEN, italics: true })]
+      }),
+      empty(400),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        shading: { fill: MID_GREEN, type: ShadingType.CLEAR },
+        spacing: { before: 200, after: 200 },
+        children: [new TextRun({ text: "  PROJECT HANDOVER DOCUMENT  ", bold: true, size: 28, font: "Arial", color: WHITE })]
+      }),
+      empty(200),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 80, after: 80 },
+        children: [new TextRun({ text: "Prepared for: Kiro (Claude Sonnet)", size: 22, font: "Arial", color: "333333" })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 80, after: 80 },
+        children: [new TextRun({ text: "Prepared by: Claude (Anthropic)", size: 22, font: "Arial", color: "333333" })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 80, after: 80 },
+        children: [new TextRun({ text: "Date: June 2026", size: 22, font: "Arial", color: "333333" })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 80, after: 80 },
+        children: [new TextRun({ text: "Version: 1.0 — Pre-Pivot Handover", size: 22, font: "Arial", color: "333333" })]
+      }),
+      empty(600),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        border: { top: { style: BorderStyle.SINGLE, size: 4, color: "C5D9B0", space: 1 } },
+        spacing: { before: 200, after: 80 },
+        children: [new TextRun({ text: "IMPORTANT: READ SECTION 2 (PLATFORM PIVOT) FIRST", bold: true, size: 22, font: "Arial", color: RED })]
+      }),
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 1 — PROJECT OVERVIEW
+      // ============================================================
+      h1("1. Project Overview"),
+      divider(),
+
+      h2("1.1 What is V-SPED?"),
+      body("V-SPED is a remote special education platform built for Vathsalya Child Neuro Nurture Centre (CNNC), Hyderabad, India. The platform connects parents of children with special needs to qualified special educators for scheduled remote therapy and educational sessions via video call."),
+      empty(100),
+
+      h2("1.2 Platform Pivot — CRITICAL NEW UPDATE"),
+      new Paragraph({
+        spacing: { before: 100, after: 100 },
+        shading: { fill: "FFF3E0", type: ShadingType.CLEAR },
+        border: { left: { style: BorderStyle.SINGLE, size: 12, color: ORANGE, space: 4 } },
+        children: [new TextRun({ text: "  IMPORTANT: The business model has fundamentally changed. Read this section carefully before continuing development.", bold: true, size: 22, font: "Arial", color: ORANGE })]
+      }),
+      empty(100),
+      body("The original model was a fixed clinic-based service where Vathsalya CNNC employed its own special educators and parents enrolled in preset plans. This model has been replaced.", {bold: true}),
+      empty(100),
+      body("NEW MODEL: V-SPED is now a freelance marketplace platform similar to Upwork or Fiverr, but specifically for special education.", {bold: true}),
+      empty(100),
+      h3("Key Changes in the New Model:"),
+      bullet("Special educators are now independent freelancers, not employees of Vathsalya CNNC"),
+      bullet("Each special educator sets their own pricing per session or per month"),
+      bullet("Parents browse and choose which special educator they want to work with"),
+      bullet("Vathsalya CNNC takes a percentage cut from each transaction (platform fee)"),
+      bullet("The fixed plan structure (Focused 1:1, Group Social Learning etc.) is now replaced by educator-defined offerings"),
+      bullet("Educators can define their own session types, frequencies and pricing"),
+      bullet("Parents pay directly for the educator they select"),
+      empty(100),
+      h3("What This Means for Development:"),
+      bullet("The Supabase database schema needs significant updates"),
+      bullet("The plans table concept needs to be replaced by an educator_offerings table"),
+      bullet("Educator profiles need new fields: bio, qualifications, hourly rate, specializations, availability"),
+      bullet("A marketplace/browse page is needed for parents to discover educators"),
+      bullet("A platform_fee or commission field needs to be tracked in payments"),
+      bullet("The admin dashboard needs marketplace management capabilities"),
+      bullet("Educator onboarding flow needs to be built from scratch"),
+      empty(100),
+
+      h2("1.3 Technology Stack"),
+      makeTable(
+        ["Component", "Technology", "Purpose", "Status"],
+        [
+          ["Frontend (Mobile)", "FlutterFlow", "Parent and educator mobile app UI", "In Progress"],
+          ["Frontend (Web)", "FlutterFlow Web", "Admin and educator web dashboard", "In Progress"],
+          ["Backend Database", "Supabase (PostgreSQL)", "All data storage and auth", "Partially Built"],
+          ["Authentication", "Supabase Auth", "Phone OTP, Google OAuth, Apple OAuth", "Partially Built"],
+          ["SMS OTP", "MSG91", "Indian phone number OTP delivery", "Configured — Untested"],
+          ["Video Calls", "VideoSDK", "In-app video sessions", "API keys obtained — Not integrated"],
+          ["Payments", "Razorpay", "Indian payment processing", "Configured — KYC Pending"],
+          ["Edge Functions", "Supabase Edge Functions", "Custom backend logic", "send-otp deployed"],
+          ["Font", "Plus Jakarta Sans", "App typography", "Set in FlutterFlow theme"],
+        ],
+        [2200, 1800, 2800, 1560]
+      ),
+      empty(200),
+
+      h2("1.4 Branding"),
+      makeTable(
+        ["Element", "Value"],
+        [
+          ["App Name", "V-SPED"],
+          ["Organisation", "Vathsalya Child Neuro Nurture Centre (CNNC)"],
+          ["Website", "https://vathsalya.vercel.app"],
+          ["Logo URL", "https://vathsalya.vercel.app/logo.png"],
+          ["Primary Color", "#4A7C2F — Main green, buttons, active states"],
+          ["Secondary Color", "#2D5016 — Dark green, headers, titles"],
+          ["Background Color", "#F7F9F3 — Sage green, all page backgrounds"],
+          ["Surface Color", "#FFFFFF — Cards, inputs"],
+          ["Border Color", "#C5D9B0 — Input borders, dividers"],
+          ["Text Primary", "#2D5016 — Main body text"],
+          ["Text Secondary", "#6B8F4A — Subtitle, muted text"],
+          ["Text Hint", "#8AAD68 — Placeholder, hint text"],
+          ["Success", "#4A7C2F"],
+          ["Error", "#FF5963"],
+          ["Warning", "#F9CF58"],
+          ["Font", "Plus Jakarta Sans (Google Fonts)"],
+        ],
+        [3000, 6360]
+      ),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 2 — USER ROLES
+      // ============================================================
+      h1("2. User Roles and Access"),
+      divider(),
+
+      body("All three user types share the same app but are routed to different dashboards based on their role stored in the Supabase users table."),
+      empty(100),
+
+      makeTable(
+        ["Role", "Value in DB", "Platform", "Access Level"],
+        [
+          ["Parent", "parent", "Mobile App", "View and book sessions, make payments, join video calls, track attendance, manage child profiles"],
+          ["Special Educator", "special_educator", "Mobile + Web Dashboard", "View assigned sessions, conduct video calls, mark attendance, add session notes, message parents"],
+          ["Admin", "admin", "Web Dashboard", "Full access to everything — users, sessions, payments, reports, messaging, educator assignment"],
+        ],
+        [1500, 1500, 1800, 4560]
+      ),
+      empty(200),
+
+      h2("2.1 Role Detection Flow"),
+      numbered("User completes login (OTP or OAuth)"),
+      numbered("PIN is verified against stored SHA256 hash"),
+      numbered("FlutterFlow queries the users table for the authenticated user's role"),
+      numbered("App routes to the correct dashboard based on role value"),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 3 — DATABASE SCHEMA
+      // ============================================================
+      h1("3. Supabase Database Schema"),
+      divider(),
+
+      body("Project URL: https://fedpulmkxjqoaxlanqhg.supabase.co"),
+      body("Project ID: fedpulmkxjqoaxlanqhg"),
+      empty(100),
+
+      h2("3.1 Current Tables (Built)"),
+
+      h3("users"),
+      body("Stores all user accounts regardless of role. Auto-populated via trigger on auth.users insert."),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key — references auth.users(id)"],
+          ["phone", "text", "Parent or educator phone number"],
+          ["email", "text", "Optional for phone users, captured from OAuth"],
+          ["role", "text", "Values: parent, special_educator, admin. Default: parent"],
+          ["full_name", "text", "Parent or educator full name"],
+          ["relation", "text", "Parent relation to child: Mother, Father, Guardian"],
+          ["pin_hash", "text", "SHA256 hash of 4-digit PIN"],
+          ["created_at", "timestamptz", "Auto-set to now()"],
+        ],
+        [2000, 1500, 5860]
+      ),
+      empty(200),
+
+      h3("children"),
+      body("Each parent can have multiple child profiles."),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key — auto-generated"],
+          ["parent_id", "uuid", "References users(id) — links child to parent"],
+          ["name", "text", "NOT NULL — child's full name"],
+          ["age", "int", "Child's age"],
+          ["class", "text", "Child's current class or grade"],
+          ["photo_url", "text", "Optional profile photo URL"],
+          ["created_at", "timestamptz", "Auto-set to now()"],
+        ],
+        [2000, 1500, 5860]
+      ),
+      empty(200),
+
+      h3("plans"),
+      body("IMPORTANT: This table was built for the original fixed-plan model. With the new freelance marketplace model, this table will need to be replaced or significantly modified. See Section 2 for details on the pivot."),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["name", "text", "Plan name e.g. Focused 1:1 Intensive"],
+          ["type", "text", "Values: individual, group, parent"],
+          ["frequency", "text", "e.g. Daily, Standard, Weekly"],
+          ["sessions_per_week", "int", "Number of sessions per week"],
+          ["price", "int", "Price in Indian Rupees"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2000, 1500, 5860]
+      ),
+      empty(100),
+      body("Current seeded plans:", bold: true),
+      bullet("Focused 1:1 Intensive — Individual — Daily 5x/week — Rs.30,000"),
+      bullet("Group Social Learning Standard — Group — 3x/week — Rs.10,800"),
+      bullet("Group Social Learning Daily — Group — Daily 5x/week — Rs.18,000"),
+      bullet("Parent Guided — Parent — Weekly 1x/week — Rs.6,000"),
+      empty(200),
+
+      h3("enrollments"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["child_id", "uuid", "References children(id)"],
+          ["plan_id", "uuid", "References plans(id)"],
+          ["special_educator_id", "uuid", "References users(id) — assigned educator"],
+          ["payment_status", "text", "Values: pending, paid, failed. Default: pending"],
+          ["start_date", "date", "Program start date"],
+          ["end_date", "date", "Program end date"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2400, 1500, 5460]
+      ),
+      empty(200),
+
+      h3("sessions"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["enrollment_id", "uuid", "References enrollments(id)"],
+          ["special_educator_id", "uuid", "References users(id)"],
+          ["start_time", "timestamptz", "NOT NULL — session start datetime"],
+          ["end_time", "timestamptz", "NOT NULL — session end datetime"],
+          ["videosdk_room_id", "text", "VideoSDK room ID for joining the call"],
+          ["status", "text", "Values: scheduled, completed, cancelled. Default: scheduled"],
+          ["notes", "text", "Session notes — visible to educator and admin only"],
+          ["notes_visible_to", "text", "Default: educator_admin"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2400, 1500, 5460]
+      ),
+      empty(200),
+
+      h3("attendance"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["session_id", "uuid", "References sessions(id)"],
+          ["child_id", "uuid", "References children(id)"],
+          ["start_prompt_answered", "bool", "Parent confirmed at session start. Default: false"],
+          ["end_prompt_answered", "bool", "Parent confirmed at session end. Default: false"],
+          ["status", "text", "Values: absent (none), partial (one), present (both). Default: absent"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2800, 1500, 5060]
+      ),
+      empty(200),
+
+      h3("payments"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["enrollment_id", "uuid", "References enrollments(id)"],
+          ["razorpay_payment_id", "text", "Payment ID from Razorpay"],
+          ["amount", "int", "Amount in paise (Indian subunit) — multiply by 100"],
+          ["status", "text", "Values: pending, paid, failed. Default: pending"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2800, 1500, 5060]
+      ),
+      empty(200),
+
+      h3("messages"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["sender_id", "uuid", "References users(id)"],
+          ["receiver_id", "uuid", "References users(id)"],
+          ["content", "text", "NOT NULL — message body"],
+          ["is_read", "bool", "Default: false"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2000, 1500, 5860]
+      ),
+      empty(200),
+
+      h3("session_requests"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["enrollment_id", "uuid", "References enrollments(id)"],
+          ["parent_id", "uuid", "References users(id)"],
+          ["request_type", "text", "NOT NULL — e.g. custom_schedule, reschedule, postpone"],
+          ["requested_days", "text[]", "Array of preferred days e.g. [Monday, Wednesday]"],
+          ["requested_time", "text", "Preferred time slot e.g. Morning, Afternoon, Evening"],
+          ["original_session_id", "uuid", "References sessions(id) — for reschedule requests"],
+          ["status", "text", "Values: pending, approved, rejected. Default: pending"],
+          ["admin_notes", "text", "Admin response or notes on the request"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2400, 1500, 5460]
+      ),
+      empty(200),
+
+      h2("3.2 New Tables Needed for Marketplace Pivot"),
+      new Paragraph({
+        spacing: { before: 100, after: 100 },
+        shading: { fill: "FFF3E0", type: ShadingType.CLEAR },
+        border: { left: { style: BorderStyle.SINGLE, size: 12, color: ORANGE, space: 4 } },
+        children: [new TextRun({ text: "  These tables do not exist yet and need to be created as part of the new marketplace model.", bold: true, size: 22, font: "Arial", color: ORANGE })]
+      }),
+      empty(100),
+
+      h3("educator_profiles (NEW)"),
+      body("Extends the users table for special educator specific information."),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "References users(id) — primary key"],
+          ["bio", "text", "Educator's professional biography"],
+          ["qualifications", "text[]", "Array of qualifications e.g. [B.Ed Special Ed, COTA]"],
+          ["specializations", "text[]", "e.g. [Autism, ADHD, Dyslexia, Down Syndrome]"],
+          ["experience_years", "int", "Years of professional experience"],
+          ["hourly_rate", "int", "Rate in Indian Rupees per session"],
+          ["photo_url", "text", "Profile photo URL"],
+          ["availability", "jsonb", "JSON object with available days and times"],
+          ["is_verified", "bool", "Admin verified the educator. Default: false"],
+          ["is_active", "bool", "Educator is currently accepting bookings. Default: true"],
+          ["rating", "numeric", "Average rating from parents 1-5"],
+          ["total_sessions", "int", "Total completed sessions — for trust signals"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2400, 1500, 5460]
+      ),
+      empty(200),
+
+      h3("educator_offerings (NEW — Replaces plans)"),
+      body("Each educator defines their own session packages and pricing."),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["educator_id", "uuid", "References users(id)"],
+          ["name", "text", "Package name e.g. Weekly Speech Therapy"],
+          ["session_type", "text", "Values: individual, group"],
+          ["frequency", "text", "e.g. 3x per week, daily, weekly"],
+          ["sessions_per_week", "int", "Number of sessions"],
+          ["duration_minutes", "int", "Session length in minutes"],
+          ["price", "int", "Price in INR per month"],
+          ["description", "text", "What the offering includes"],
+          ["max_students", "int", "For group sessions — max capacity"],
+          ["is_active", "bool", "Whether this offering is currently available"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2400, 1500, 5460]
+      ),
+      empty(200),
+
+      h3("reviews (NEW)"),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["educator_id", "uuid", "References users(id)"],
+          ["parent_id", "uuid", "References users(id)"],
+          ["enrollment_id", "uuid", "References enrollments(id)"],
+          ["rating", "int", "1 to 5 star rating"],
+          ["comment", "text", "Parent review text"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2000, 1500, 5860]
+      ),
+      empty(200),
+
+      h3("platform_transactions (NEW)"),
+      body("Tracks platform fees and payouts."),
+      makeTable(
+        ["Column", "Type", "Notes"],
+        [
+          ["id", "uuid", "Primary key"],
+          ["payment_id", "uuid", "References payments(id)"],
+          ["educator_id", "uuid", "References users(id)"],
+          ["gross_amount", "int", "Total amount paid by parent"],
+          ["platform_fee_percent", "numeric", "Vathsalya's cut percentage"],
+          ["platform_fee_amount", "int", "Actual fee amount in INR"],
+          ["educator_payout", "int", "Amount to be paid to educator"],
+          ["payout_status", "text", "Values: pending, paid. Default: pending"],
+          ["created_at", "timestamptz", "Auto-set"],
+        ],
+        [2400, 1500, 5460]
+      ),
+      empty(200),
+
+      h2("3.3 Database Triggers"),
+      h3("handle_new_user (Active)"),
+      body("Automatically creates a record in the users table whenever a new auth user is created. Role defaults to parent."),
+      empty(100),
+
+      h2("3.4 Row Level Security (RLS)"),
+      body("RLS is enabled on all tables. Key policies:"),
+      bullet("Parents can only see their own data (children, enrollments, sessions, payments)"),
+      bullet("Special educators can only see sessions and children assigned to them"),
+      bullet("Admins have full access to all tables"),
+      bullet("Anyone can read the plans table (public pricing)"),
+      bullet("Users can only send messages — not modify others' messages"),
+      bullet("Reviews are readable by anyone but only writable by the parent who made them"),
+      empty(200),
+
+      h2("3.5 Edge Functions"),
+      h3("send-otp (Active)"),
+      body("URL: https://fedpulmkxjqoaxlanqhg.supabase.co/functions/v1/send-otp"),
+      body("Bridges Supabase to MSG91 for OTP SMS delivery to Indian mobile numbers."),
+      body("Called by the sendSupabaseOTP custom action in FlutterFlow."),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 4 — FLUTTERFLOW PAGES
+      // ============================================================
+      h1("4. FlutterFlow Pages — Current Status"),
+      divider(),
+
+      body("FlutterFlow Project URL: https://app.flutterflow.io/project/v-sped-e13q69"),
+      empty(100),
+
+      h2("4.1 Mobile Pages (Parent Flow)"),
+      makeTable(
+        ["Page Name", "Status", "Description", "Wired?"],
+        [
+          ["StarterPage", "BUILT", "App entry — Create Account and Login buttons with show/hide sub-options for Phone, Google, Apple", "Partial"],
+          ["PhoneEntryPage", "BUILT", "Phone number entry with +91 country code and Send OTP button", "Partial"],
+          ["OTPVerificationPage", "BUILT", "6-digit OTP entry using FlutterFlow PinCode widget with Resend and Verify buttons", "Partial"],
+          ["OptionalEmailPage", "BUILT", "Optional email collection after OTP verification with Continue and Skip buttons", "Partial"],
+          ["ChildDetailsPage", "BUILT", "Parent name, relation dropdown, child name, age, class collection", "Partial"],
+          ["PlanSelectionPage", "BUILT", "Dynamic ListView from Supabase plans table — card tap stores selectedPlanId in App State", "Partial"],
+          ["SessionPreferencePage", "BUILT", "Default vs Custom schedule selection with day pills and time slots — AI generated", "Not wired"],
+          ["SetPINPage", "BUILT", "Custom 4-digit PIN numpad with Row/Column layout and auto-submit logic", "Partial"],
+          ["ParentDashboardPage", "BUILT", "Main parent home — active plan card, upcoming sessions, attendance summary — AI generated", "Not wired"],
+          ["CalendarPage", "BUILT", "Monthly calendar with session indicators and upcoming sessions list — AI generated", "Not wired"],
+          ["ProfilePage", "BUILT", "Parent and child profiles, active plan, settings, log out — AI generated", "Not wired"],
+          ["SessionPage", "BUILT", "VideoSDK video call interface with attendance prompt banner and controls — AI generated", "Not wired"],
+          ["MessagingPage", "BUILT", "Message thread list with unread badges and compose button — AI generated", "Not wired"],
+          ["ChatConversationPage", "BUILT", "Individual chat with sent/received bubbles and date separators — AI generated", "Not wired"],
+          ["LoginPage", "BUILT", "Returning user login with Phone, Google, Apple options — AI generated", "Not wired"],
+          ["EnterPINPage", "BUILT", "PIN entry for returning users with profile photo and Forgot Passcode link — AI generated", "Not wired"],
+          ["ForgotPasscodePage", "BUILT", "Identity verification via Phone OTP or Email for PIN reset — AI generated", "Not wired"],
+        ],
+        [2400, 1200, 4200, 1560]
+      ),
+      empty(200),
+
+      h2("4.2 Web Dashboard Pages"),
+      makeTable(
+        ["Page Name", "Status", "Description"],
+        [
+          ["SpecialEducatorDashboard", "IN PROGRESS", "Sidebar navigation with logo, educator name, nav items and log out. Stat cards for today sessions, children, this week, attendance. Today schedule list and children grid. Sub-pages not yet built."],
+          ["AdminDashboard", "NOT STARTED", "Full admin control — parents, educators, sessions, payments, reports, messages. Needs to be built."],
+        ],
+        [2600, 1400, 5360]
+      ),
+      empty(200),
+
+      h2("4.3 Components (Auto-generated by AI)"),
+      body("FlutterFlow AI page generation created many reusable components. Do not delete these as they are referenced by pages."),
+      makeTable(
+        ["Component", "Used By"],
+        [
+          ["AttendancePromptSheet", "SessionPage — bottom sheet overlay for attendance confirmation"],
+          ["SessionCard", "CalendarPage, ParentDashboardPage, SpecialEducatorDashboard"],
+          ["ChildCard", "ProfilePage, SpecialEducatorDashboard"],
+          ["MessageThreadCard", "MessagingPage"],
+          ["ChatBubble", "ChatConversationPage"],
+          ["ScheduleOptionCard", "SessionPreferencePage"],
+          ["DayPill", "SessionPreferencePage"],
+          ["TimeSlotPill", "SessionPreferencePage"],
+          ["StatusChip", "Various pages — attendance status display"],
+          ["LiveBadge", "SessionPage — live indicator"],
+          ["ControlButton", "SessionPage — mic, camera, chat controls"],
+          ["KeypadButton", "EnterPINPage, SetPINPage"],
+          ["PinDot", "EnterPINPage, SetPINPage"],
+          ["LoginOptionButton", "LoginPage, StarterPage"],
+          ["VerificationOptionCard", "ForgotPasscodePage"],
+          ["SettingsItem", "ProfilePage"],
+          ["SessionItem", "CalendarPage"],
+          ["DateSeparator", "ChatConversationPage"],
+        ],
+        [2600, 6760]
+      ),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 5 — CUSTOM ACTIONS
+      // ============================================================
+      h1("5. FlutterFlow Custom Actions"),
+      divider(),
+
+      body("All custom actions are stored in FlutterFlow Custom Code section. These call external APIs or perform logic not available natively in FlutterFlow."),
+      empty(100),
+
+      h2("5.1 sendSupabaseOTP"),
+      body("Purpose: Sends an OTP SMS via the Supabase Edge Function which bridges to MSG91."),
+      body("Parameters: phoneNumber (String)"),
+      body("Returns: bool — true if sent successfully"),
+      body("Called by: Send OTP button on PhoneEntryPage, Resend OTP on OTPVerificationPage"),
+      body("Edge Function URL: https://fedpulmkxjqoaxlanqhg.supabase.co/functions/v1/send-otp"),
+      empty(100),
+
+      h2("5.2 verifySupabaseOTP"),
+      body("Purpose: Verifies the OTP entered by the parent against Supabase Auth."),
+      body("Parameters: phoneNumber (String), otpCode (String)"),
+      body("Returns: bool — true if OTP is valid and session created"),
+      body("Called by: Verify button on OTPVerificationPage"),
+      body("Uses: Supabase Auth REST API /auth/v1/verify endpoint with anon key"),
+      empty(100),
+
+      h2("5.3 getCurrentUserId"),
+      body("Purpose: Returns the currently authenticated user's UUID from Supabase."),
+      body("Parameters: None"),
+      body("Returns: String — user UUID"),
+      body("Called by: OTPVerificationPage after successful verification to store in App State"),
+      body("Uses: SupaFlow.client.auth.currentUser?.id"),
+      empty(100),
+
+      h2("5.4 handlePINInput"),
+      body("Purpose: Handles PIN digit entry and deletion logic for the custom numpad."),
+      body("Parameters: currentPIN (String), digit (String — number or the word 'delete')"),
+      body("Returns: String — updated PIN string"),
+      body("Called by: Every number button and backspace button on SetPINPage and EnterPINPage"),
+      body("Logic: Appends digit if PIN length < 4, removes last character if digit == 'delete'"),
+      empty(100),
+
+      h2("5.5 isPINComplete"),
+      body("Purpose: Checks if the entered PIN has reached 4 digits."),
+      body("Parameters: currentPIN (String)"),
+      body("Returns: bool — true if PIN length equals 4"),
+      body("Called by: Every number button on SetPINPage and EnterPINPage — triggers navigation"),
+      empty(100),
+
+      h2("5.6 hashPIN"),
+      body("Purpose: Creates a SHA256 hash of the PIN for secure storage."),
+      body("Parameters: pin (String)"),
+      body("Returns: String — SHA256 hex digest"),
+      body("Called by: SetPINPage after PIN is complete — before saving to users table"),
+      body("Dependency: Uses dart:convert and package:crypto/crypto.dart"),
+      empty(200),
+
+      h2("5.7 New Actions Needed for Marketplace"),
+      bullet("searchEducators — query educator_profiles with filters for specialization, price range, availability"),
+      bullet("getEducatorOfferings — fetch all active offerings for a specific educator"),
+      bullet("createReview — submit a parent review after session completion"),
+      bullet("calculatePlatformFee — compute commission amount before creating payment record"),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 6 — APP STATE
+      // ============================================================
+      h1("6. FlutterFlow App State Variables"),
+      divider(),
+
+      body("These global variables persist across pages during a session."),
+      empty(100),
+
+      makeTable(
+        ["Variable Name", "Type", "Purpose"],
+        [
+          ["currentUserId", "String", "Stores the authenticated user's UUID after login — used throughout app for database queries"],
+          ["currentPIN", "String", "Temporarily stores PIN digits as user types — cleared after submission"],
+          ["selectedPlanId", "String", "Stores the plan UUID selected on PlanSelectionPage — passed to enrollment creation"],
+          ["dot1Filled", "Boolean", "PIN dot 1 visual state — true when PIN has at least 1 digit"],
+          ["dot2Filled", "Boolean", "PIN dot 2 visual state — true when PIN has at least 2 digits"],
+          ["dot3Filled", "Boolean", "PIN dot 3 visual state — true when PIN has at least 3 digits"],
+          ["dot4Filled", "Boolean", "PIN dot 4 visual state — true when PIN has 4 digits"],
+        ],
+        [2400, 1200, 5760]
+      ),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 7 — AUTHENTICATION FLOW
+      // ============================================================
+      h1("7. Authentication Flow"),
+      divider(),
+
+      h2("7.1 Create Account — Phone Path"),
+      numbered("Parent enters phone number on PhoneEntryPage"),
+      numbered("Tap Send OTP — calls sendSupabaseOTP custom action — Edge Function calls MSG91"),
+      numbered("Parent receives 6-digit SMS code"),
+      numbered("Parent enters code on OTPVerificationPage using PinCode widget"),
+      numbered("Verify button calls verifySupabaseOTP — checks against Supabase Auth"),
+      numbered("On success — getCurrentUserId called — stored in App State as currentUserId"),
+      numbered("Navigate to OptionalEmailPage — passing phoneNumber as page parameter"),
+      numbered("Parent optionally enters email — saved to users table matching by phone"),
+      numbered("Navigate to ChildDetailsPage — collect parent name, relation, child details"),
+      numbered("Save parent details to users table — save child details to children table with parent_id from App State"),
+      numbered("Navigate to PlanSelectionPage — show plans from Supabase"),
+      numbered("Parent selects plan — selectedPlanId stored in App State"),
+      numbered("Razorpay payment initiated — on success create enrollment and payment records"),
+      numbered("Navigate to SessionPreferencePage — default or custom schedule"),
+      numbered("Navigate to SetPINPage — parent sets 4-digit PIN"),
+      numbered("PIN hashed with SHA256 — saved to users table"),
+      numbered("Navigate to ParentDashboardPage based on role"),
+      empty(200),
+
+      h2("7.2 Login Flow"),
+      numbered("Parent opens app and taps Login on StarterPage"),
+      numbered("Selects Phone, Google or Apple"),
+      numbered("Phone: enters number, receives OTP, verifies — then enters PIN"),
+      numbered("Google/Apple: OAuth flow captures identity — then enters PIN"),
+      numbered("PIN entry on EnterPINPage — handlePINInput builds PIN string"),
+      numbered("On 4 digits entered — hash PIN — compare with stored pin_hash in users table"),
+      numbered("On match — query users table for role — route to correct dashboard"),
+      empty(200),
+
+      h2("7.3 Forgot PIN Flow"),
+      numbered("Parent taps Forgot Passcode on EnterPINPage"),
+      numbered("Navigate to ForgotPasscodePage"),
+      numbered("Choose verification method — Phone OTP or Email link"),
+      numbered("Phone: sends new OTP — verify — allow PIN reset"),
+      numbered("Email: sends reset link — parent clicks — allow PIN reset"),
+      numbered("Parent sets new PIN on SetPINPage"),
+      numbered("New PIN hashed and saved to users table"),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 8 — PENDING WORK
+      // ============================================================
+      h1("8. What Still Needs to Be Done"),
+      divider(),
+
+      h2("8.1 Critical — Database Updates for Pivot"),
+      new Paragraph({
+        spacing: { before: 100, after: 100 },
+        shading: { fill: "FFEBEE", type: ShadingType.CLEAR },
+        border: { left: { style: BorderStyle.SINGLE, size: 12, color: RED, space: 4 } },
+        children: [new TextRun({ text: "  These must be done before any new feature development.", bold: true, size: 22, font: "Arial", color: RED })]
+      }),
+      empty(100),
+      bullet("Create educator_profiles table"),
+      bullet("Create educator_offerings table to replace plans"),
+      bullet("Create reviews table"),
+      bullet("Create platform_transactions table for commission tracking"),
+      bullet("Add commission_percent column to users table for admin to configure platform fee"),
+      bullet("Update RLS policies for all new tables"),
+      bullet("Update the plans table or deprecate it in favour of educator_offerings"),
+      empty(200),
+
+      h2("8.2 New Pages Needed for Marketplace"),
+      bullet("EducatorBrowsePage — parent browses and filters available educators"),
+      bullet("EducatorProfilePage — detailed educator profile with offerings, reviews, bio"),
+      bullet("EducatorOnboardingFlow — multi-step flow for special educators to register and set up profile"),
+      bullet("BookingPage — parent selects an offering and books with an educator"),
+      bullet("ReviewPage — parent submits review after session completion"),
+      bullet("EarningsPage — educator views their earnings and pending payouts (web)"),
+      empty(200),
+
+      h2("8.3 Navigation Wiring — Not Yet Done"),
+      body("Most pages have been built but navigation between them has NOT been fully wired. Here is what needs to be connected:"),
+      empty(100),
+      makeTable(
+        ["From", "Action", "To", "Pass Parameters"],
+        [
+          ["StarterPage", "Tap Continue with Phone", "PhoneEntryPage", "None"],
+          ["StarterPage", "Tap Login", "LoginPage", "None"],
+          ["PhoneEntryPage", "Back arrow", "StarterPage (back)", "None"],
+          ["PhoneEntryPage", "Send OTP success", "OTPVerificationPage", "phoneNumber"],
+          ["OTPVerificationPage", "Back arrow", "PhoneEntryPage (back)", "None"],
+          ["OTPVerificationPage", "Verify success", "OptionalEmailPage", "phoneNumber"],
+          ["OptionalEmailPage", "Continue or Skip", "ChildDetailsPage", "phoneNumber"],
+          ["ChildDetailsPage", "Continue", "PlanSelectionPage", "None (use App State)"],
+          ["PlanSelectionPage", "Proceed to Payment success", "SessionPreferencePage", "None"],
+          ["SessionPreferencePage", "Confirm", "SetPINPage", "None"],
+          ["SetPINPage", "PIN complete", "ParentDashboardPage", "None"],
+          ["ParentDashboardPage", "See Calendar", "CalendarPage", "None"],
+          ["ParentDashboardPage", "Profile photo", "ProfilePage", "None"],
+          ["ParentDashboardPage", "Join session", "SessionPage", "sessionId, roomId"],
+          ["ParentDashboardPage", "Messages", "MessagingPage", "None"],
+          ["MessagingPage", "Tap thread", "ChatConversationPage", "contactId, contactName"],
+          ["CalendarPage", "Tap session", "SessionPage", "sessionId, roomId"],
+          ["LoginPage", "Continue with Phone", "PhoneEntryPage", "None"],
+          ["EnterPINPage", "Forgot Passcode", "ForgotPasscodePage", "None"],
+          ["EnterPINPage", "PIN match", "Role-based dashboard", "None"],
+          ["ProfilePage", "Log Out", "StarterPage", "None"],
+          ["SpecialEducatorDashboard sidebar", "Each nav item", "Respective sub-page", "None"],
+        ],
+        [2200, 1800, 2400, 2960]
+      ),
+      empty(200),
+
+      h2("8.4 Integrations — Not Yet Wired"),
+      makeTable(
+        ["Integration", "Status", "What Needs to Be Done"],
+        [
+          ["MSG91 OTP", "Configured — Untested", "Live test with real phone number. Template ID obtained. Auth key needed from MSG91 dashboard. Verify Edge Function is receiving and forwarding correctly."],
+          ["Razorpay Payments", "Configured in FlutterFlow — KYC Pending", "KYC approval needed for live mode. Test keys generated and entered in FlutterFlow. Wire Proceed to Payment button on PlanSelectionPage. Handle webhook for payment confirmation. Create enrollment record on success."],
+          ["VideoSDK", "API keys obtained", "Integrate VideoSDK Flutter SDK. Create room on session creation. Store room ID in sessions table. Wire Join button to open video call. Handle session end event. Test concurrent sessions."],
+          ["Supabase Realtime", "Not started", "Enable Realtime for messages table. Wire ChatConversationPage to listen for new messages. Show real-time message delivery without page refresh."],
+          ["Push Notifications", "Not started", "Set up Supabase and FlutterFlow push notification integration. Send attendance prompts at session start and end times. Send session reminders 15 minutes before."],
+        ],
+        [1800, 1800, 5760]
+      ),
+      empty(200),
+
+      h2("8.5 Attendance System — Not Yet Built"),
+      body("The attendance system logic is defined but not implemented. Here is the full specification:"),
+      empty(100),
+      bullet("At session start time — app automatically shows AttendancePromptSheet bottom sheet overlay"),
+      bullet("At session end time — app automatically shows AttendancePromptSheet again"),
+      bullet("Parent taps Yes I am Present — marks start_prompt_answered or end_prompt_answered as true"),
+      bullet("Parent taps Remind in 5 minutes — sets a 5 minute timer and shows prompt again"),
+      bullet("Special educator also marks their attendance on their dashboard"),
+      bullet("System calculates final status: both answered = present (green), one answered = partial (yellow), none = absent (red)"),
+      bullet("Status displayed on parent dashboard attendance summary and calendar"),
+      bullet("Admin can manually override attendance status"),
+      empty(100),
+      body("Implementation requires: Supabase cron job or Flutter Timer to trigger prompts at exact session times. This is the most technically complex remaining feature.", bold: true),
+      empty(200),
+
+      h2("8.6 Special Educator Dashboard Sub-pages"),
+      body("The main SpecialEducatorDashboard page has a sidebar built but clicking each nav item does not navigate anywhere yet. These sub-pages need to be created:"),
+      bullet("SE_SessionsPage — full list of all assigned sessions with filters by date and status"),
+      bullet("SE_ChildrenPage — detailed list of all assigned children with profiles, attendance history, and session notes"),
+      bullet("SE_MessagesPage — messaging interface for educator to communicate with parents and admin"),
+      bullet("SE_HistoryPage — completed sessions history with notes"),
+      bullet("SE_SettingsPage — educator profile settings, availability, notification preferences"),
+      empty(200),
+
+      h2("8.7 Admin Dashboard — Not Started"),
+      body("The admin web dashboard has not been built yet. It needs:"),
+      bullet("Overview page with stats — total sessions, revenue, attendance rates, active enrollments"),
+      bullet("Parents management — view all parents, their children, enrollment status, payment history"),
+      bullet("Educators management — view all educators, verify new educators, manage assignments"),
+      bullet("Sessions management — create, edit, cancel sessions, assign educators, manual attendance"),
+      bullet("Payments management — view all payments, pending payouts, Razorpay reconciliation"),
+      bullet("Reports and analytics — monthly attendance charts, revenue charts, educator performance"),
+      bullet("Messages — communicate with parents and educators"),
+      bullet("Platform settings — set commission percentage, manage plans, configure notifications"),
+      empty(200),
+
+      h2("8.8 SetPINPage — Dot Animation"),
+      body("The 4 PIN dots on SetPINPage and EnterPINPage do not visually fill when digits are entered. The dot booleans (dot1Filled through dot4Filled) are stored in App State and the handlePINInput custom action was intended to update them via FFAppState().update() but this did not compile in FlutterFlow's custom action environment. This needs a different solution — possibly using conditional visibility tied directly to the length of currentPIN string via a custom function."),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 9 — THIRD PARTY CREDENTIALS
+      // ============================================================
+      h1("9. Third Party Services and Credentials"),
+      divider(),
+
+      new Paragraph({
+        spacing: { before: 100, after: 100 },
+        shading: { fill: "FFEBEE", type: ShadingType.CLEAR },
+        border: { left: { style: BorderStyle.SINGLE, size: 12, color: RED, space: 4 } },
+        children: [new TextRun({ text: "  SECURITY NOTE: Do not store actual credentials in this document. Ask Karan (the client) directly for all API keys, passwords and secrets.", bold: true, size: 22, font: "Arial", color: RED })]
+      }),
+      empty(100),
+
+      makeTable(
+        ["Service", "Status", "Where Configured", "What to Ask Karan For"],
+        [
+          ["Supabase", "Active", "FlutterFlow Integrations", "Supabase anon key (already in verifySupabaseOTP custom action), service role key for admin operations"],
+          ["MSG91", "Configured — Untested", "Supabase Edge Function", "Auth key, Template ID (obtained), Sender ID, OTP template content"],
+          ["Razorpay", "KYC Pending", "FlutterFlow App Settings > Razorpay", "Test Key ID and Test Key Secret (already entered), Live keys when KYC approved"],
+          ["VideoSDK", "API keys obtained", "Not yet integrated", "API key and Secret — ask Karan which plan they are on"],
+          ["FlutterFlow", "Premium plan active", "app.flutterflow.io", "Login credentials for project v-sped-e13q69"],
+          ["Google OAuth", "Configured in FlutterFlow", "FlutterFlow Authentication settings", "Google Cloud project credentials if reconfiguration needed"],
+          ["Apple OAuth", "Configured in FlutterFlow", "FlutterFlow Authentication settings", "Apple Developer account credentials if reconfiguration needed"],
+        ],
+        [1600, 1400, 2200, 4160]
+      ),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 10 — IMPORTANT DECISIONS
+      // ============================================================
+      h1("10. Key Design and Technical Decisions"),
+      divider(),
+
+      body("These decisions were made during development and should not be reversed without discussion with Karan."),
+      empty(100),
+
+      makeTable(
+        ["Decision", "What Was Decided", "Reason"],
+        [
+          ["PIN vs Password", "4-digit PIN for all login", "Simpler for parents, faster login, more suitable for mobile"],
+          ["PIN Storage", "SHA256 hash only — PIN is not retrievable", "Security best practice — forgot PIN requires verification and reset, not retrieval"],
+          ["Multiple Children", "Multiple profiles under one parent account with profile switching", "Families may have more than one child with special needs — no re-login required to switch"],
+          ["Child Photo", "Optional with UI Avatars placeholder fallback", "Reduces friction during onboarding, photo can be added later from Profile page"],
+          ["Attendance", "Dual prompt system — parent and educator both must confirm", "Ensures accountability from both sides, prevents false attendance marking"],
+          ["Attendance Timing", "Automatic prompts at session start and end times", "Reduces manual effort, consistent timing"],
+          ["Session Notes", "Visible to writing educator and admin only", "Parent privacy — clinical notes should not be shown to parents without context"],
+          ["Admin Dashboard", "Web only — not mobile", "Complex management tasks are better suited to desktop"],
+          ["Special Educator Dashboard", "Web primary — mobile secondary", "Session management is easier on desktop but educators may need mobile access"],
+          ["Video Calls", "VideoSDK — not Zoom or Google Meet", "Reduces dependency and cost, can be embedded in app, more control over UX"],
+          ["Payments", "Razorpay only", "Best Indian payment gateway with UPI, cards, netbanking support"],
+          ["SMS Provider", "MSG91 only", "Best Indian OTP SMS provider with high delivery rates"],
+          ["Navigation Language", "Special Educator — not Therapist", "More accurate terminology for the special education context"],
+          ["Session Scheduling", "Default auto-generated or custom request requiring admin approval", "Flexibility for parents while giving admin control over scheduling"],
+          ["Platform Cut", "Percentage of each transaction — NEW with marketplace pivot", "Sustainable revenue model for Vathsalya as marketplace operator"],
+        ],
+        [2200, 3200, 3960]
+      ),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 11 — KNOWN ISSUES
+      // ============================================================
+      h1("11. Known Issues and Bugs"),
+      divider(),
+
+      makeTable(
+        ["Issue", "Severity", "Description", "Suggested Fix"],
+        [
+          ["PIN dot animation not working", "Medium", "The dot1Filled through dot4Filled App State booleans cannot be set from within custom actions because FFAppState setter methods are not accessible in the custom code environment", "Try setting booleans via a separate Update App State action chain after each button press, or use a FlutterFlow conditional visibility based on string length comparison"],
+          ["Razorpay configuration error", "High", "FlutterFlow shows a Razorpay configuration error — likely because KYC is not yet complete for live mode", "Use test mode keys only during development — do not attempt live payments until KYC is approved"],
+          ["verifySupabaseOTP uses REST", "Medium", "The OTP verification uses a direct HTTP call to Supabase Auth REST API rather than the native SDK because SupaFlow and OtpType were not available in custom action context", "Test this thoroughly — if it fails, consider using a Supabase Edge Function for verification similar to send-otp"],
+          ["No live SMS test done", "High", "MSG91 integration has not been tested with a real phone number", "Test immediately — send actual OTP to a real Indian number and verify delivery"],
+          ["FlutterFlow preview vs test mode", "Low", "Actions do not run in Preview mode — must use Test mode for any action testing", "Always use Test mode when testing actions and navigation"],
+          ["Google and Apple OAuth on free plan", "Resolved", "Previously blocked by FlutterFlow free plan — now resolved with premium subscription", "No action needed — premium plan is active"],
+          ["Layout conflicts in web dashboard", "Medium", "Setting Fill Width on containers inside a Row causes Flutter layout conflicts", "Always use Expanded option instead of Fill Width for children inside a Row widget"],
+          ["Plans table vs new marketplace model", "Critical", "The plans table was built for the old fixed-plan model and is now outdated", "Do not add more data to plans table — build educator_offerings table for the new model"],
+        ],
+        [2400, 1000, 3000, 2960]
+      ),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 12 — RECOMMENDED NEXT STEPS
+      // ============================================================
+      h1("12. Recommended Next Steps for Kiro"),
+      divider(),
+
+      body("Follow this order for maximum efficiency:"),
+      empty(100),
+
+      h2("Phase 1 — Database Updates (Do This First)"),
+      numbered("Run SQL to create educator_profiles table"),
+      numbered("Run SQL to create educator_offerings table"),
+      numbered("Run SQL to create reviews table"),
+      numbered("Run SQL to create platform_transactions table"),
+      numbered("Add commission_percent to users table for admin configuration"),
+      numbered("Update RLS policies for all new tables"),
+      numbered("Refresh Supabase schema in FlutterFlow after all SQL changes"),
+      empty(100),
+
+      h2("Phase 2 — Test Existing Integrations"),
+      numbered("Live test MSG91 — send real OTP to Indian number, verify delivery"),
+      numbered("Live test Razorpay — complete test payment flow end to end"),
+      numbered("Verify VideoSDK API keys work — create a test room and join it"),
+      numbered("Test OTP verification flow in FlutterFlow Test mode"),
+      empty(100),
+
+      h2("Phase 3 — Wire Existing Pages"),
+      numbered("Wire all navigation between existing pages (see Section 8.3)"),
+      numbered("Connect ParentDashboardPage to real Supabase data"),
+      numbered("Connect CalendarPage to real sessions data"),
+      numbered("Connect ProfilePage to real user and child data"),
+      numbered("Wire Razorpay payment on PlanSelectionPage"),
+      numbered("Wire session preference saving to session_requests table"),
+      numbered("Wire PIN dot visual states on SetPINPage"),
+      empty(100),
+
+      h2("Phase 4 — Marketplace Features (New)"),
+      numbered("Build EducatorBrowsePage — search and filter educators"),
+      numbered("Build EducatorProfilePage — educator detail with offerings and reviews"),
+      numbered("Build EducatorOnboardingFlow — special educator registration"),
+      numbered("Build BookingPage — parent books a session with chosen educator"),
+      numbered("Update payment flow to calculate and record platform fee"),
+      numbered("Build ReviewPage for post-session feedback"),
+      empty(100),
+
+      h2("Phase 5 — Complete Dashboards"),
+      numbered("Build Admin Dashboard web pages"),
+      numbered("Build Special Educator sub-pages (Sessions, Children, Messages, History, Settings)"),
+      numbered("Wire sidebar navigation on Special Educator Dashboard"),
+      empty(100),
+
+      h2("Phase 6 — Attendance and Notifications"),
+      numbered("Implement attendance prompt trigger system using Supabase cron or Flutter Timer"),
+      numbered("Wire AttendancePromptSheet to appear at session start and end times"),
+      numbered("Wire attendance status calculation and display on dashboards"),
+      numbered("Set up push notifications for session reminders"),
+      empty(100),
+
+      h2("Phase 7 — VideoSDK Integration"),
+      numbered("Integrate VideoSDK Flutter SDK into FlutterFlow via custom widget or action"),
+      numbered("Wire Join button on SessionPage to create/join VideoSDK room"),
+      numbered("Test concurrent sessions up to the plan limit"),
+      numbered("Wire session recording if required"),
+      empty(100),
+
+      h2("Phase 8 — Polish and Testing"),
+      numbered("Fix all layout issues and spacing"),
+      numbered("Test complete parent flow end to end"),
+      numbered("Test complete educator flow end to end"),
+      numbered("Test complete admin flow end to end"),
+      numbered("Fix PIN dot animation"),
+      numbered("Add loading states to all database calls"),
+      numbered("Add error handling and user-facing error messages"),
+      numbered("Performance testing with multiple concurrent sessions"),
+      empty(200),
+
+      new Paragraph({ children: [new PageBreak()] }),
+
+      // ============================================================
+      // SECTION 13 — CONTACT
+      // ============================================================
+      h1("13. Client Contact Information"),
+      divider(),
+
+      body("Client: Karan"),
+      body("Organisation: Vathsalya Child Neuro Nurture Centre (CNNC)"),
+      body("Location: Hyderabad, Telangana, India"),
+      body("Website: https://vathsalya.vercel.app"),
+      empty(100),
+      body("Karan is a complete beginner to technical development. When communicating:"),
+      bullet("Always explain what you are doing and why before doing it"),
+      bullet("Give instructions one step at a time — never multiple steps without waiting for confirmation"),
+      bullet("When FlutterFlow behaves differently than described, adapt immediately and ask for a screenshot"),
+      bullet("Never suggest deleting existing pages or widgets without explicit warning and confirmation"),
+      bullet("Use Test mode for action testing — Preview mode does not run actions"),
+      bullet("Expect iterative debugging — things will not work first time and that is normal"),
+      bullet("Karan prefers to go screen by screen and feature by feature — do not jump ahead"),
+      empty(200),
+
+      divider(),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 200, after: 200 },
+        children: [new TextRun({ text: "End of Handover Document", bold: true, size: 24, font: "Arial", color: MID_GREEN })]
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 80, after: 80 },
+        children: [new TextRun({ text: "V-SPED by Vathsalya CNNC — Prepared by Claude, Anthropic — June 2026", size: 18, font: "Arial", color: GRAY, italics: true })]
+      }),
+    ]
+  }]
+});
+
+Packer.toBuffer(doc).then(buffer => {
+  fs.writeFileSync('/mnt/user-data/outputs/VSPED_Project_Handover.docx', buffer);
+  console.log('Handover document created successfully');
+});
